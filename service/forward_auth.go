@@ -20,6 +20,21 @@ import (
 	"strings"
 )
 
+// ForwardAuthPath is the path HandleForwardAuth is mounted on (main.go). It is also the
+// prefix Envoy's ext_authz leaves on the subrequest's own path — the fallback below reads
+// the original request path from there, so the two must be the same string.
+//
+// ForwardAuthPathPattern is what main.go registers the filter with: beego matches a
+// filter pattern with path.Match, which is exact, and Envoy appends the original request
+// path to the configured one — so the bare path would never reach the filter for a
+// subrequest (measured: /api/forward-auth/caswaf-handler fell through to the API router and
+// answered "Unauthorized operation"). The wildcard covers that shape; the bare path stays
+// registered for the proxies that send the endpoint exactly.
+const (
+	ForwardAuthPath        = "/api/forward-auth"
+	ForwardAuthPathPattern = "/api/forward-auth/*"
+)
+
 func getForwardedRequest(r *http.Request) (string, string, string) {
 	if originalUrl := r.Header.Get("X-Original-URL"); originalUrl != "" {
 		u, err := url.Parse(originalUrl)
@@ -38,8 +53,23 @@ func getForwardedRequest(r *http.Request) (string, string, string) {
 	}
 
 	host := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0])
+	if host == "" {
+		// No proxy header naming the site: the subrequest's own Host is the original one.
+		// Envoy's ext_authz sends it that way (it forwards Host rather than rewriting it),
+		// and Envoy Gateway's SecurityPolicy cannot add X-Forwarded-Host to the subrequest.
+		host = r.Host
+	}
 
 	uri := r.Header.Get("X-Forwarded-Uri")
+	if uri == "" {
+		// Envoy's ext_authz builds the subrequest path as `<the configured path>` + the
+		// original request path, so stripping our own mount point gives the path the
+		// forward-auth endpoint would otherwise have to be told in a header. Without this,
+		// `uri` defaulted to "/" and every path-scoped decision was made against the root:
+		// publicPaths matched a whole name, and the /caswaf-handler callback — which is how
+		// a site login completes — never ran.
+		uri = strings.TrimPrefix(r.URL.RequestURI(), ForwardAuthPath)
+	}
 	if !strings.HasPrefix(uri, "/") {
 		uri = "/"
 	}

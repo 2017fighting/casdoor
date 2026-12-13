@@ -120,7 +120,11 @@ func runServer() {
 	web.SetStaticPath("/files", "files")
 	// https://studygolang.com/articles/2303
 	web.InsertFilter("*", web.BeforeStatic, routers.TracingFilter)
-	web.InsertFilter("/api/forward-auth", web.BeforeStatic, routers.ForwardAuthFilter)
+	web.InsertFilter(service.ForwardAuthPath, web.BeforeStatic, routers.ForwardAuthFilter)
+	// Envoy's ext_authz builds the subrequest path as ForwardAuthPath + the original path,
+	// and beego's filter patterns are matched exactly, so the appended shape needs the
+	// wildcard to reach the filter at all.
+	web.InsertFilter(service.ForwardAuthPathPattern, web.BeforeStatic, routers.ForwardAuthFilter)
 	web.InsertFilter("*", web.BeforeStatic, routers.RequestBodyFilter)
 	web.InsertFilter("*", web.BeforeStatic, routers.ContentTypeFilter)
 	web.InsertFilter("*", web.BeforeStatic, routers.UploadedFileFilter)
