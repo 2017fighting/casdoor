@@ -1,0 +1,58 @@
+# Builds the one image home-ops runs from this fork, and pushes it to
+# ghcr.io/2017fighting/casdoor. Deliberately NOT the project's Dockerfile: that
+# one rebuilds the web UI (node/yarn) for a patch that cannot touch it, so this
+# compiles the Go binary and replaces /server on the pinned upstream image.
+#
+# The tag carries the upstream base so the home-ops row reads as what it is
+# ("v4.37.0 plus the patch"), and the push prints the digest the pin uses — a
+# tag is a name, the digest is the identity.
+name: forwardauth-image
+
+on:
+  push:
+    branches: [forwardauth-image]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/2017fighting/casdoor
+  BASE_TAG: v4.37.0
+  PATCH: forwardauth
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build the server binary
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -trimpath -ldflags "-s -w" -o dist/server .
+          ls -la dist/server
+
+      - name: Log in to ghcr
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push
+        id: push
+        run: |
+          TAG="${BASE_TAG}-${PATCH}-${{ github.run_number }}"
+          docker build -f .github/forwardauth.Dockerfile -t "${IMAGE}:${TAG}" .
+          docker push "${IMAGE}:${TAG}"
+          DIGEST=$(docker inspect "${IMAGE}:${TAG}" --format '{{index .RepoDigests 0}}')
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "### pushed" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "tag:    ${TAG}" >> "$GITHUB_STEP_SUMMARY"
+          echo "pin:    ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
