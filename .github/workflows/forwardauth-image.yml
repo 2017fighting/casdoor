@@ -18,7 +18,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/2017fighting/casdoor
+  IMAGE: ghcr.io/2017fighting/casdoor-forwardauth
   BASE_TAG: v4.37.0
   PATCH: forwardauth
 
